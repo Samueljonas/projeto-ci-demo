@@ -1,0 +1,117 @@
+# ================================================================
+# Pipeline de Build — Módulo 3: Pipelines de Build
+# ================================================================
+#
+# Este arquivo é o CORAÇÃO da demonstração do Módulo 3.
+# Cada bloco está comentado para ser lido ao vivo na aula.
+#
+# Localização: .github/workflows/ci.yml
+# ================================================================
+
+# 1. NOME ─────────────────────────────────────────────────────────
+#    Nome que aparece na aba "Actions" do GitHub.
+name: CI Pipeline
+
+# 2. TRIGGER ──────────────────────────────────────────────────────
+#    O que DISPARA a pipeline automaticamente.
+#    - push: toda vez que alguém faz git push
+#    - pull_request: toda vez que um PR é aberto ou atualizado
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# 3. JOBS ─────────────────────────────────────────────────────────
+#    Conjunto de tarefas. Cada job roda em um Runner separado.
+jobs:
+
+  # ── JOB 1: test ────────────────────────────────────────────────
+  #    Roda os testes automatizados (Módulo 2 em ação!)
+  #    Se falhar aqui, o job de build NÃO começa.
+  test:
+    name: Rodar Testes
+    runs-on: ubuntu-latest       # Runner: VM Linux limpa na nuvem
+
+    steps:
+      # Step 1 — Baixa o código do repositório para o Runner
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      # Step 2 — Configura a versão do Node.js
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"           # Cacheia node_modules para builds mais rápidos
+
+      # Step 3 — Instala as dependências do projeto
+      - name: Instalar dependências
+        run: npm install
+
+      # Step 4 — Executa os testes e gera relatório de cobertura
+      #          SE UM TESTE FALHAR: pipeline para aqui. ❌
+      #          SE TODOS PASSAREM:  segue para o próximo step. ✅
+      - name: Rodar testes
+        run: npm test
+
+      # Step 5 — Publica o relatório de cobertura como artefato
+      - name: Salvar relatório de cobertura
+        uses: actions/upload-artifact@v4
+        if: always()             # Roda mesmo se os testes falharem
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 7
+
+  # ── JOB 2: build ───────────────────────────────────────────────
+  #    Só roda SE o job "test" passar com sucesso.
+  #    Gera o artefato final — o produto da esteira.
+  build:
+    name: Gerar Artefato
+    runs-on: ubuntu-latest
+    needs: test                  # ← DEPENDÊNCIA: aguarda o job "test" terminar
+
+    steps:
+      # Step 1 — Baixa o código novamente (cada job tem Runner zerado)
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      # Step 2 — Configura Node.js
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      # Step 3 — Instala dependências
+      - name: Instalar dependências
+        run: npm install
+
+      # Step 4 — Executa o script de build
+      #          Gera a pasta dist/ com os arquivos empacotados
+      - name: Build da aplicação
+        run: npm run build
+        env:
+          NODE_ENV: production   # Variável de ambiente injetada pelo Actions
+
+      # Step 5 — Publica o artefato final no GitHub
+      #          REGRA DE OURO: construído UMA VEZ, promovido entre ambientes
+      - name: Publicar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculadora-v${{ github.run_number }}
+          path: dist/
+          retention-days: 30
+
+      # Step 6 — Mostra um resumo no log da pipeline
+      - name: Resumo do build
+        run: |
+          echo "## ✅ Build concluído!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Campo       | Valor |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Commit      | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Run #       | ${{ github.run_number }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Branch      | ${{ github.ref_name }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Acionado por| ${{ github.actor }} |" >> $GITHUB_STEP_SUMMARY
